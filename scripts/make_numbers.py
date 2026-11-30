@@ -140,6 +140,7 @@ for prod, k in [("CHIRPS", "chirps"), ("ERA5-Land", "era")]:
         if prod in cv and v in cv[prod]:
             put(f"{k}{n}Med", cv[prod][v]["r_median"], 2)
             put(f"{k}{n}Bias", cv[prod][v]["bias_median"], 2 if v == "rain" else 1)
+            put(f"{k}{n}BiasAbs", abs(cv[prod][v]["bias_median"]), 2 if v == "rain" else 1)
 for name, fn in [("Chirps", "chirps_monthly_district.csv"), ("Era", "era5land_monthly_district.csv")]:
     if (PKG / "data" / fn).exists():
         put(f"nMonth{name}District", len(pd.read_csv(PKG / "data" / fn)))

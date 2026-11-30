@@ -6,13 +6,14 @@ Needs a CDS account and ~/.cdsapirc (url and key), and the ERA5-Land licence acc
 Requests:
   reanalysis-era5-land-monthly-means (monthly_averaged_reanalysis): 2m_temperature, 2m_dewpoint_temperature,
       total_precipitation, surface_solar_radiation_downwards, volumetric_soil_water_layer_1; one request.
-  derived-era5-land-daily-statistics: 2m_temperature daily_maximum and daily_minimum from hourly values, local
-      day (utc+06:00); one request per year and statistic.
+  reanalysis-era5-land-monthly-means (monthly_averaged_reanalysis_by_hour_of_day): 2m_temperature at each of the
+      24 hours, in blocks of 11 years; the maximum and minimum of each month's mean diurnal cycle are taken here.
 Writes <downloads>/era5land/raw/*.nc and the combined arrays era5land_monthly_bgd.npz (keys: t2m, d2m, tp, ssrd,
-swvl1, period, lat, lon; ERA5-Land units: K, m per day, J m-2 per day, m3 m-3) and era5land_daily_bgd.npz (keys:
-tmax, tmin in K, date, lat, lon). ERA5-Land: Munoz-Sabater et al. (2021), CC BY 4.0.
+swvl1, period, lat, lon; ERA5-Land units: K, m per day, J m-2 per day, m3 m-3) and era5land_diurnal_bgd.npz (keys:
+tmax, tmin in K, period, lat, lon). ERA5-Land: Munoz-Sabater et al. (2021), CC BY 4.0.
+
 """
-import sys, zipfile, io
+import sys, time, zipfile, io
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
@@ -75,25 +76,42 @@ monthly = get("reanalysis-era5-land-monthly-means",
               RAW / f"era5land_monthly_{Y0}_{Y1}.nc")
 
 
-def daily(job):
-    y, stat = job
-    return get("derived-era5-land-daily-statistics",
-               {"variable": ["2m_temperature"], "year": str(y), "month": MONTHS, "day": DAYS,
-                "daily_statistic": stat, "time_zone": "utc+06:00", "frequency": "1_hourly", "area": AREA},
-               RAW / f"era5land_t2m_{stat}_{y}.nc")
+def diurnal(job):
+    """Monthly mean 2 m temperature at each hour of the day (UTC) for the years ys."""
+    ys, tag = job
+    req = {"product_type": ["monthly_averaged_reanalysis_by_hour_of_day"], "variable": ["2m_temperature"],
+           "year": [str(y) for y in ys], "month": MONTHS, "time": [f"{k:02d}:00" for k in range(24)], "area": AREA,
+           "data_format": "netcdf", "download_format": "unarchived"}
+    for attempt in range(30):
+        try:
+            return get("reanalysis-era5-land-monthly-means", req, RAW / f"era5land_t2m_by_hour_{tag}.nc")
+        except Exception as e:                       # the CDS limits queued requests per user and dataset
+            if "queued requests" in str(e) or "rejected" in str(e):
+                time.sleep(60)
+                continue
+            raise
+    raise RuntimeError(f"ERA5-Land diurnal {tag}: still rejected")
 
 
-jobs = [(y, s) for y in range(Y0, Y1 + 1) for s in ("daily_maximum", "daily_minimum")]
-with ThreadPoolExecutor(4) as ex:
-    list(ex.map(daily, jobs))
+blocks = [(range(y, min(y + 11, Y1 + 1)), f"{y}_{min(y + 10, Y1)}") for y in range(Y0, Y1 + 1, 11)]
+with ThreadPoolExecutor(2) as ex:
+    dfiles = list(ex.map(diurnal, blocks))
 
 lat, lon, dates, m = read_nc(monthly, ["t2m", "d2m", "tp", "ssrd", "swvl1"])
 np.savez_compressed(E / "era5land_monthly_bgd.npz", period=np.array([d[:7] for d in dates]), lat=lat, lon=lon, **m)
-tx, tn, dd = [], [], []
-for y in range(Y0, Y1 + 1):
-    la, lo, d1, a = read_nc(RAW / f"era5land_t2m_daily_maximum_{y}.nc", ["t2m"])
-    _, _, d2, b = read_nc(RAW / f"era5land_t2m_daily_minimum_{y}.nc", ["t2m"])
-    assert d1 == d2 and np.allclose(la, lat) and np.allclose(lo, lon)
-    tx.append(a["t2m"]); tn.append(b["t2m"]); dd += d1
-np.savez_compressed(E / "era5land_daily_bgd.npz", tmax=np.concatenate(tx), tmin=np.concatenate(tn), date=np.array(dd), lat=lat, lon=lon)
-print("monthly", m["t2m"].shape, "daily", len(dd), "days", flush=True)
+# maximum and minimum of the mean diurnal cycle of each month (hours in UTC; the cycle has no date boundary)
+import netCDF4
+tx, tn, per = [], [], []
+for f in dfiles:
+    with netCDF4.Dataset(f) as ds:
+        tname = "valid_time" if "valid_time" in ds.variables else "time"
+        t = netCDF4.num2date(ds[tname][:], ds[tname].units, only_use_cftime_datetimes=False)
+        a = np.ma.filled(ds["t2m"][:].astype("float32"), np.nan)
+        assert np.allclose(ds["latitude"][:], lat) and np.allclose(ds["longitude"][:], lon)
+    keys = np.array([f"{d.year:04d}-{d.month:02d}" for d in t])
+    for k in sorted(set(keys)):
+        sel = keys == k
+        assert sel.sum() == 24, (k, sel.sum())
+        tx.append(np.nanmax(a[sel], axis=0)); tn.append(np.nanmin(a[sel], axis=0)); per.append(k)
+np.savez_compressed(E / "era5land_diurnal_bgd.npz", tmax=np.stack(tx), tmin=np.stack(tn), period=np.array(per), lat=lat, lon=lon)
+print("monthly", m["t2m"].shape, "diurnal", len(per), "months", flush=True)

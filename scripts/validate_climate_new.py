@@ -50,8 +50,12 @@ for sid, fs in sorted(files.items()):
     dim = pd.Series([pd.Period(f"{y}-{mo:02d}").days_in_month for y, mo in m.index], index=m.index)
     m["rain"] = m.rain * dim
     for gk, ck in [("tmax", "tmax_mean_c"), ("tmin", "tmin_mean_c"), ("rain", "rain_total_mm")]:
-        prods = {p: df[df.district == host][["year", "month", ck]].rename(columns={ck: p})
-                 for p, df in PRODUCTS.items() if ck in df.columns}
+        ALT = {"tmax_mean_c": "tmax_diurnal_c", "tmin_mean_c": "tmin_diurnal_c"}     # ERA5-Land diurnal-cycle extremes
+        prods = {}
+        for p, df in PRODUCTS.items():
+            col = ck if ck in df.columns else ALT.get(ck) if ALT.get(ck) in df.columns else None
+            if col:
+                prods[p] = df[df.district == host][["year", "month", col]].rename(columns={col: p})
         j = m[[gk]].reset_index()
         for p, df in prods.items():
             j = j.merge(df, on=["year", "month"])

@@ -6,12 +6,11 @@ Usage: python climate_extra.py <out_dir> <downloads_dir> <crops_district.csv> <c
 CHIRPS v3.0 (0.05 degree; <downloads>/chirps3/chirps3_{monthly,pentad}_bgd.npz from fetch_chirps.py):
   monthly  rain_total_mm
   season   rain_total_mm, rain_max_pentad_mm (wettest pentad), dry_pentads (pentads below 5 mm)
-ERA5-Land (0.1 degree; <downloads>/era5land/era5land_{monthly,daily}_bgd.npz from fetch_era5land.py), when present:
-  monthly  tmax_mean_c, tmin_mean_c (means of the daily maximum and minimum of hourly 2 m temperature, local day),
-           t2m_mean_c, rh_mean_pct and vpd_mean_hpa (from monthly mean 2 m temperature and dew point),
-           rain_total_mm, solar_mj_m2_day, soil_moisture_m3m3 (volumetric water, 0-7 cm), hot_days_35c (days with
-           maximum >= 35 C), cool_days_15c (days with minimum < 15 C)
-  season   means over the season window; rain and day counts summed
+ERA5-Land (0.1 degree; <downloads>/era5land/era5land_{monthly,diurnal}_bgd.npz from fetch_era5land.py), when present:
+  monthly  t2m_mean_c; tmax_diurnal_c and tmin_diurnal_c (highest and lowest hour of the month's mean diurnal cycle
+           of 2 m temperature); rh_mean_pct and vpd_mean_hpa (from monthly mean 2 m temperature and dew point);
+           rain_total_mm, solar_mj_m2_day, soil_moisture_m3m3 (volumetric water, 0-7 cm)
+  season   means over the season window; rain summed
 Unit values are means of the grid cells overlapping the unit, weighted by overlap area (sea cells excluded), as for
 the CRU TS layer; former districts are the union of their present districts. Season windows: metadata/crop_seasons.csv.
 """
@@ -109,34 +108,24 @@ def chirps(polys, key, years_by_crop):
 # ------------------------------------------------------------------------------------------------- ERA5-Land
 def era5land(polys, key, years_by_crop):
     E = DL / "era5land"
-    zm = np.load(E / "era5land_monthly_bgd.npz"); zd = np.load(E / "era5land_daily_bgd.npz")
+    zm = np.load(E / "era5land_monthly_bgd.npz"); zd = np.load(E / "era5land_diurnal_bgd.npz")
     W = weights(polys, zm["lat"], zm["lon"], 0.05)
     per = [tuple(map(int, p.split("-"))) for p in zm["period"]]
+    assert list(zd["period"]) == list(zm["period"])
     mon = pd.DataFrame([(u, y, mo) for u in polys for (y, mo) in per], columns=[key, "year", "month"])
-    for v in ["t2m", "d2m", "tp", "ssrd", "swvl1"]:
-        sv = unit_series(zm[v].astype("float64"), W)
+    for v, src in [("t2m", zm), ("d2m", zm), ("tp", zm), ("ssrd", zm), ("swvl1", zm), ("tmax", zd), ("tmin", zd)]:
+        sv = unit_series(src[v].astype("float64"), W)
         mon[v] = np.concatenate([sv[u] for u in polys])
     mon["dim"] = [pd.Period(f"{y}-{m:02d}").days_in_month for y, m in zip(mon.year, mon.month)]
     t, td = mon.t2m - 273.15, mon.d2m - 273.15
     es = 6.1078 * np.exp(17.27 * t / (t + 237.3)); ea = 6.1078 * np.exp(17.27 * td / (td + 237.3))
-    mon["t2m_mean_c"] = t; mon["rh_mean_pct"] = 100 * ea / es; mon["vpd_mean_hpa"] = es - ea
+    mon["t2m_mean_c"] = t; mon["tmax_diurnal_c"] = mon.tmax - 273.15; mon["tmin_diurnal_c"] = mon.tmin - 273.15
+    mon["rh_mean_pct"] = 100 * ea / es; mon["vpd_mean_hpa"] = es - ea
     mon["rain_total_mm"] = mon.tp * 1000 * mon.dim                       # mean daily accumulation x days
     mon["solar_mj_m2_day"] = mon.ssrd / 1e6
     mon["soil_moisture_m3m3"] = mon.swvl1
-    days = pd.to_datetime(zd["date"])
-    dl = pd.DataFrame({"date": np.tile(days, len(polys)), key: np.repeat(list(polys), len(days))})
-    for v in ["tmax", "tmin"]:
-        sv = unit_series(zd[v].astype("float64"), W)
-        dl[v] = np.concatenate([sv[u] for u in polys]) - 273.15
-    dl["year"], dl["month"] = dl.date.dt.year, dl.date.dt.month
-    g = dl.groupby([key, "year", "month"])
-    dm = pd.DataFrame({"tmax_mean_c": g.tmax.mean(), "tmin_mean_c": g.tmin.mean(),
-                       "hot_days_35c": g.tmax.apply(lambda s: int((s >= 35).sum())),
-                       "cool_days_15c": g.tmin.apply(lambda s: int((s < 15).sum())), "n_days": g.size()}).reset_index()
-    mon = mon.merge(dm, on=[key, "year", "month"], how="left")
-    assert (mon.n_days == mon.dim).all()
-    cols = ["tmax_mean_c", "tmin_mean_c", "t2m_mean_c", "rh_mean_pct", "vpd_mean_hpa", "rain_total_mm",
-            "solar_mj_m2_day", "soil_moisture_m3m3", "hot_days_35c", "cool_days_15c"]
+    cols = ["t2m_mean_c", "tmax_diurnal_c", "tmin_diurnal_c", "rh_mean_pct", "vpd_mean_hpa", "rain_total_mm",
+            "solar_mj_m2_day", "soil_moisture_m3m3"]
     mon = mon[[key, "year", "month"] + cols]
     mon = mon[(mon.year >= FIRST) & (mon.year <= LAST)].reset_index(drop=True)
     mon["ym"] = mon.year * 12 + mon.month - 1
@@ -144,9 +133,8 @@ def era5land(polys, key, years_by_crop):
     for crop, y, a, b, s0, s1 in season_windows(years_by_crop):
         gm = mon[(mon.ym >= a) & (mon.ym <= b)].groupby(key)
         assert gm.size().eq(b - a + 1).all(), (crop, y)
-        agg = gm[["tmax_mean_c", "tmin_mean_c", "t2m_mean_c", "rh_mean_pct", "vpd_mean_hpa", "solar_mj_m2_day",
-                  "soil_moisture_m3m3"]].mean()
-        agg[["rain_total_mm", "hot_days_35c", "cool_days_15c"]] = gm[["rain_total_mm", "hot_days_35c", "cool_days_15c"]].sum()
+        agg = gm[[c for c in cols if c != "rain_total_mm"]].mean()
+        agg["rain_total_mm"] = gm.rain_total_mm.sum()
         agg = agg[cols].reset_index()
         agg.insert(1, "year", y); agg.insert(2, "crop", crop); agg.insert(3, "season_start", s0); agg.insert(4, "season_end", s1)
         rows.append(agg)
@@ -163,7 +151,7 @@ def tidy(df):
 def main():
     dist, former = polygons()
     cd, cr = pd.read_csv(CD), pd.read_csv(CR)
-    have_era = (DL / "era5land/era5land_daily_bgd.npz").exists() and (DL / "era5land/era5land_monthly_bgd.npz").exists()
+    have_era = (DL / "era5land/era5land_diurnal_bgd.npz").exists() and (DL / "era5land/era5land_monthly_bgd.npz").exists()
     for name, polys, crops, key in [("district", dist, cd, "district"), ("former_district", former, cr, "former_district")]:
         yrs = {c: sorted(g.year.unique()) for c, g in crops.groupby("crop")}
         mon, sea = chirps(polys, key, yrs)
