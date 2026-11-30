@@ -86,6 +86,10 @@ for y, k in [(1988, "EightyEight"), (1998, "NinetyEight"), (2007, "Sidr"), (2017
     put(f"ev{k}Other", e.change_other_pct if pd.notna(e.change_other_pct) else 0, 1)
     put(f"ev{k}OtherAbs", abs(e.change_other_pct) if pd.notna(e.change_other_pct) else 0, 1)
     put(f"ev{k}Falling", int(e.n_falling)); put(f"ev{k}N", int(e.n_units)); put(f"ev{k}Worst", e.worst)
+    if k == "NinetyEight":
+        a8, b8 = int(ev.loc[1988].n_falling), int(e.n_falling)
+        put("evFloodFalling", f"{a8} of the 23 former districts falling in each year" if a8 == b8 else
+            f"{a8} and {b8} of the 23 former districts falling")
     put(f"ev{k}WorstPct", e.worst_pct, 1); put(f"ev{k}Rain", e.season_rain_vs_median, 2)
 gd = pd.DataFrame(f["gdhy"]).set_index("comparison")
 put("gdhyAmanR", gd.iloc[0].median_r, 2); put("gdhyAmanPos", 100 * gd.iloc[0].share_positive, 0); put("gdhyBoroR", gd.iloc[1].median_r, 2)
@@ -112,13 +116,21 @@ sr = f["satellite_rice_2017"]
 for c in ("Aman", "Boro", "Aus"):
     put(f"sat{c}R", sr[c]["r"], 2); put(f"sat{c}Rlog", sr[c]["r_log"], 2); put(f"sat{c}Rho", sr[c]["rho"], 2)
     put(f"sat{c}Ratio", sr[c]["national_ratio"], 2); put(f"sat{c}N", sr[c]["n"])
-# revisions between editions
-multi = cd[cd.n_editions >= 2]
-rv = multi[(multi.area_revision_pct > 0) | (multi.production_revision_pct > 0)]
-put("nRevMulti", len(multi)); put("nRevAny", len(rv))
-put("nRevTiny", int((rv[["area_revision_pct", "production_revision_pct"]].max(axis=1) < 0.01).sum()))
-put("nRevLarge", int((rv[["area_revision_pct", "production_revision_pct"]].max(axis=1) >= 1).sum()))
-big = rv.loc[rv.production_revision_pct.idxmax()]
+# revisions between editions (same definition as the edition-agreement check: a difference of at least one acre or
+# tonne; smaller differences come from editions that print decimals)
+ve = pd.read_csv(PKG / "metadata/yearbook_values_by_edition.csv")
+ve = ve[ve.unit.isin(cd.district.unique()) & (ve.fy >= "2010-11")]
+gv = ve.groupby(["crop", "fy", "unit"]).agg(n=("edition", "nunique"), a0=("area", "min"), a1=("area", "max"),
+                                             p0=("production", "min"), p1=("production", "max"))
+gv = gv[gv.n > 1]
+da, dp = gv.a1 - gv.a0, gv.p1 - gv.p0
+whole = (da >= 1) | (dp >= 1); frac = ((da > 0) | (dp > 0)) & ~whole
+assert int(whole.sum()) == f["edition_pairs_n"] - f["edition_pairs_identical"], (int(whole.sum()), f["edition_pairs_n"], f["edition_pairs_identical"])
+pct = 100 * pd.concat([da / gv.a1.where(gv.a1 > 0), dp / gv.p1.where(gv.p1 > 0)], axis=1).max(axis=1)
+put("nRevMulti", len(gv)); put("nRevUnit", int(whole.sum())); put("nRevFrac", int(frac.sum()))
+put("nRevUnitTiny", int((whole & (pct < 0.01)).sum())); put("nRevUnitMid", int((whole & (pct >= 0.01) & (pct < 1)).sum()))
+put("nRevLarge", WORDS.get(int((whole & (pct >= 1)).sum()), int((whole & (pct >= 1)).sum())))
+big = cd.loc[cd.production_revision_pct.idxmax()]
 put("revBigDistrict", big.district); put("revBigCrop", big.crop.lower()); put("revBigFy", big.fy_label)
 put("revBigArea", big.area_revision_pct, 0); put("revBigProd", big.production_revision_pct, 0)
 # gridded products built from subnational statistics
@@ -158,5 +170,32 @@ if (PKG / "data/modis_vi_district.csv").exists():
     mo = pd.to_datetime(vi.start).dt.month
     put("modisValidMonsoon", 100 * vi[(vi["mask"] == "rice_any") & mo.between(6, 9)].valid_share.median(), 0)
     put("modisValidDry", 100 * vi[(vi["mask"] == "rice_any") & mo.isin([12, 1, 2, 3])].valid_share.median(), 0)
+# FAOSTAT rice years outside 1%: years that equal the agricultural-year total (Aus and Aman of year Y and the Boro
+# harvested in Y+1) instead of the harvest-year total
+crf = cr[cr.crop.isin(["Aus", "Aman", "Boro"])]
+fyt = crf.groupby("fy_label").production.sum(min_count=69)
+rice = cmp_[cmp_.crop == "Rice"].set_index("year")
+off = [y for y in rice.index if abs(rice.loc[y, "prod_t"] * 1.5 / rice.loc[y, "Production"] - 1) > 0.01]
+fy_match = [y for y in off if f"{y}-{(y + 1) % 100:02d}" in fyt.index and
+            abs(fyt[f"{y}-{(y + 1) % 100:02d}"] * 1.5 / rice.loc[y, "Production"] - 1) <= 0.01]
+rest = [y for y in off if y not in fy_match]
+put("faoOffN", len(off)); put("faoOffFirst", min(off), year=True); put("faoOffLast", max(off), year=True)
+put("faoFyMatchN", len(fy_match)); put("faoRestN", WORDS.get(len(rest), len(rest)))
+put("faoRestYears", ", ".join(map(str, rest[:-1])) + " and " + str(rest[-1]) if len(rest) > 1 else ", ".join(map(str, rest)))
+# benchmark table (validation/benchmark/benchmark_table.csv)
+bm = f["benchmark"]
+for crop in ("Aus", "Aman", "Boro", "Jute", "Potato"):
+    for d, dk in (("temporal", "T"), ("spatial", "S")):
+        for fs, fk in (("trend", "Trend"), ("cru", "Cru"), ("climate", "Clim"), ("climate_ndvi", "Ndvi")):
+            put(f"bm{crop}{dk}{fk}", bm[f"{crop}|{d}|{fs}"]["r2"], 2)
+        put(f"bm{crop}{dk}N", bm[f"{crop}|{d}|trend"]["n"])
+gain = {c: max(bm[f"{c}|spatial|{fs}"]["r2"] for fs in ("cru", "climate", "climate_ndvi")) - bm[f"{c}|spatial|trend"]["r2"]
+        for c in ("Aus", "Aman", "Boro", "Jute", "Potato")}
+ng = sum(v > 0 for v in gain.values())
+put("bmSpatialGainN", "all five crops" if ng == 5 else f"{WORDS.get(ng, ng)} of the five crops")
+put("bmSpatialGainLo", min(gain.values()), 2); put("bmSpatialGainHi", max(gain.values()), 2)
+tbest = {c: max(bm[f"{c}|temporal|{fs}"]["r2"] for fs in ("cru", "climate", "climate_ndvi")) - bm[f"{c}|temporal|trend"]["r2"]
+         for c in ("Aus", "Aman", "Boro", "Jute", "Potato")}
+put("bmTemporalGainMax", max(tbest.values()), 2)
 (PKG / "validation/numbers.tex").write_text("".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in sorted(M.items())))
 print(len(M), "macros"); print({k: M[k] for k in list(M)[:12]})
