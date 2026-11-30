@@ -3,7 +3,7 @@
 Code that builds the dataset described in *A Multi-Decadal Subnational Crop-Climate Dataset for Machine Learning-Based Yield Prediction in Bangladesh* (Ifty, Ifaz and Shikder).
 
 - **Code DOI:** https://doi.org/10.5281/zenodo.24683700 (all versions).
-- **Dataset:** Zenodo, https://doi.org/10.5281/zenodo.24685805. The data files, metadata and validation outputs are there, not in this repository.
+- **Dataset:** Zenodo, https://doi.org/10.5281/zenodo.24685804. The data files, metadata and validation outputs are there, not in this repository.
 - **Coverage:** area and production of Aus, Aman and Boro rice, jute and potato.
   - 64 districts from 2004-2006 to 2025.
   - 23 former districts from 1983 to 2025.
