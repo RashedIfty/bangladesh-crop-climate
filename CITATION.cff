@@ -17,6 +17,6 @@ repository-code: "https://github.com/RashedIfty/bangladesh-crop-climate"
 references:
   - type: dataset
     title: "A Multi-Decadal Subnational Crop-Climate Dataset for Machine Learning-Based Yield Prediction in Bangladesh"
-    doi: "10.5281/zenodo.24685804"
+    doi: "10.5281/zenodo.24686153"
     publisher:
       name: "Zenodo"

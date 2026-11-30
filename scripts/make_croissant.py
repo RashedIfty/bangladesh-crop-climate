@@ -9,7 +9,7 @@ import pandas as pd
 
 PKG = Path(sys.argv[1]).resolve()
 TITLE = "A Multi-Decadal Subnational Crop-Climate Dataset for Machine Learning-Based Yield Prediction in Bangladesh"
-DOI = "https://doi.org/10.5281/zenodo.24685804"
+DOI = "https://doi.org/10.5281/zenodo.24686153"
 CONTEXT = {
     "@language": "en", "@vocab": "https://schema.org/", "citeAs": "cr:citeAs", "column": "cr:column",
     "conformsTo": "dct:conformsTo", "cr": "http://mlcommons.org/croissant/", "rai": "http://mlcommons.org/croissant/RAI/",
@@ -70,7 +70,7 @@ meta = {"@context": CONTEXT, "@type": "sc:Dataset", "name": "bangladesh_crop_cli
                         "Bangladesh Bureau of Statistics publications with source edition, table and page for every "
                         "value, paired with crop-season climate (CRU TS 4.10, CHIRPS v3.0, ERA5-Land) and MODIS vegetation indices."),
         "conformsTo": "http://mlcommons.org/croissant/1.0", "license": "https://creativecommons.org/licenses/by/4.0/",
-        "url": DOI, "version": "1.0.1", "datePublished": "2026",
+        "url": DOI, "version": "1.0.0", "datePublished": "2026",
         "citeAs": f"Ifty, R. A., Ifaz, N. S. & Shikder, S. H. {TITLE}. Zenodo (2026). {DOI}",
         "creator": [{"@type": "sc:Person", "name": n} for n in ("Rashedul Arefin Ifty", "Nasif Shahriar Ifaz", "Sabrina Hoque Shikder")],
         "keywords": ["crop yield", "Bangladesh", "subnational statistics", "climate", "machine learning", "rice"],
