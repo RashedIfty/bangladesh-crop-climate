@@ -1,0 +1,12 @@
+pandas==3.1.1
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2
+shapely==2.2.0
+netCDF4==1.7.5.1.post1
+rasterio==1.5.2
+scikit-learn==1.9.1
+mlcroissant==1.1.1
+openpyxl==3.1.5
+cdsapi==0.7.7
+certifi==2026.11.20

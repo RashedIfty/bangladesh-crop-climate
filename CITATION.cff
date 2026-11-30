@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the dataset and the Data Descriptor."
+title: "Code for: A Multi-Decadal Subnational Crop-Climate Dataset for Machine Learning-Based Yield Prediction in Bangladesh"
+type: software
+license: MIT
+authors:
+  - family-names: Ifty
+    given-names: Rashedul Arefin
+    affiliation: "International Islamic University Chittagong"
+  - family-names: Ifaz
+    given-names: Nasif Shahriar
+    affiliation: "Military Institute of Science and Technology"
+  - family-names: Shikder
+    given-names: Sabrina Hoque
+    affiliation: "International Islamic University Chittagong"
+repository-code: "https://github.com/RashedIfty/bangladesh-crop-climate"
+references:
+  - type: dataset
+    title: "A Multi-Decadal Subnational Crop-Climate Dataset for Machine Learning-Based Yield Prediction in Bangladesh"
+    doi: "10.17632/wssjvmg3pb"
+    publisher:
+      name: "Mendeley Data"
